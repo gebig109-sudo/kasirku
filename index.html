@@ -261,7 +261,7 @@ trash:'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="curre
 barc:'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5v14M8 5v14M11 5v14M13 5v14M16 5v14M20 5v14"/></svg>'
 };
 /* ============ STATE ============ */
-const APP_VER='1.45';
+const APP_VER='1.46';
 const SUPABASE_URL='https://edziuitrsyfrqyjwobyf.supabase.co';
 const SUPABASE_KEY='sb_publishable_hDqyTLFov65Oxf-ipVN-6A_KiprMJxv';
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
@@ -1687,7 +1687,7 @@ function readXlsxFile(f){return new Promise(res=>{
   const rd=new FileReader();
   rd.onload=e=>{
     try{
-      const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'});
+      const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array',cellDates:true});
       let best=null,bestN=0;
       wb.SheetNames.forEach(n=>{
         if(/_hide|hasil|global|index/i.test(n))return;
@@ -1698,7 +1698,10 @@ function readXlsxFile(f){return new Promise(res=>{
       const hdr=best[0].map(x=>String(x==null?'':x).trim());
       const out=[];
       for(let i=1;i<best.length;i++){
-        const cells=best[i].map(c=>String(c==null?'':c).trim());
+        const cells=best[i].map(c=>{
+          if(c instanceof Date)return ymdLocal(c);
+          return String(c==null?'':c).trim();
+        });
         if(!cells.some(c=>c))continue;
         const low=cells.map(c=>c.toLowerCase());
         if(low.includes('wajib')||low.includes('opsional'))continue;
@@ -1940,6 +1943,15 @@ async function runImportMaster(){
   closeModal();rProd();toast(`Import selesai. ${n} baru, ${u} diperbarui${skip?', '+skip+' dilewati (sudah ada)':''}${fail?', '+fail+' gagal':''}`,(n+u)>0);
 }
 function parseTgl(v){if(!v)return today();
+  if(v instanceof Date)return ymdLocal(v);
+  const sOnly=String(v).trim();
+  if(/^\d{4,6}(\.\d+)?$/.test(sOnly)){
+    const serial=Number(sOnly);
+    if(serial>=1&&serial<=80000){
+      const d=new Date((serial-25569)*86400*1000);
+      if(!isNaN(d))return ymdLocal(d);
+    }
+  }
   const d=new Date(v);if(!isNaN(d))return ymdLocal(d);
   const m=String(v).match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
   if(m){let[,dd,mm,yy]=m;if(yy.length===2)yy='20'+yy;return`${yy}-${mm.padStart(2,'0')}-${dd.padStart(2,'0')}`;}
@@ -1984,29 +1996,38 @@ async function runImportSales(){
     const plat=platRaw==='Offline (Toko)'?'Offline':('Online - '+platNama);
     const stRaw=g('jStatus')?String(row[g('jStatus')]||'').toLowerCase():'';
     const lunas=stRaw?!/belum|pending|tempo|dp\b/.test(stRaw):true;
-    if(!orders[no])orders[no]={no,tgl,items:[],total:0,modal:0,profit:0,bayar:0,kembali:0,kasir:CU.nama,sumber:plat,jasa:0,lunas};
+    if(!orders[no])orders[no]={no,tgl,items:[],total:0,modal:0,profit:0,bayar:0,kembali:0,kasir:CU.nama,sumber:plat,jasa:0,lunas,struk:true};
     orders[no].items.push({pid:p?.id||null,nama,qty,harga:hSat,beli:beliSat});
     orders[no].total+=harga;orders[no].modal+=beliSat*qty;orders[no].jasa+=jasaRow;
     if(p)p.stok=Math.max(0,p.stok-qty);
   });
   let n=0,fail=0;const createdSales=[];
-  for(const o of Object.values(orders)){
+  const orderList=Object.values(orders);
+  orderList.forEach(o=>{
     o.total+=o.jasa;
     if($('jPlat')&&$('jPlat').value==='Lazada'&&$('jLazEstimasi')&&$('jLazEstimasi').checked){
       const flat=num($('jLazFlat').value);
       o.total=Math.max(0,o.total-flat);
     }
     o.profit=o.total-o.modal;o.bayar=o.lunas?o.total:0;
+  });
+  const CHUNK_INSERT=300;
+  for(const batch of chunk(orderList,CHUNK_INSERT)){
     try{
-      const{data,error}=await sb.from('sales').insert({toko_id:CU.toko_id,no:o.no,tgl:o.tgl,kasir_id:CU.id,kasir_nama:CU.nama,
+      const payload=batch.map(o=>({toko_id:CU.toko_id,no:o.no,tgl:o.tgl,kasir_id:CU.id,kasir_nama:CU.nama,
         items:o.items,total:o.total,modal:o.modal,profit:o.profit,bayar:o.bayar,kembali:0,sumber:o.sumber,
-        jasa:o.jasa,lunas:o.lunas}).select().single();
+        jasa:o.jasa,lunas:o.lunas,struk_dicetak:true}));
+      const{data,error}=await sb.from('sales').insert(payload).select();
       if(error)throw error;
-      for(const it of o.items){if(it.pid){const p=S.products.find(x=>x.id===it.pid);
-        if(p)await sb.from('products').update({stok:p.stok}).eq('id',p.id);}}
-      o.id=data.id;S.sales.unshift(o);n++;createdSales.push(o);
-    }catch(e){fail++;}
+      data.forEach((row,idx)=>{
+        const o=batch[idx];o.id=row.id;S.sales.unshift(o);n++;createdSales.push(o);
+      });
+    }catch(e){fail+=batch.length;}
   }
+  // update stok semua produk yang tersentuh sekaligus paralel, bukan berurutan satu-satu
+  const produkTersentuh=new Map();
+  createdSales.forEach(o=>o.items.forEach(it=>{if(it.pid){const p=S.products.find(x=>x.id===it.pid);if(p)produkTersentuh.set(p.id,p);}}));
+  await Promise.all([...produkTersentuh.values()].map(p=>sb.from('products').update({stok:p.stok}).eq('id',p.id)));
   if(n){
     const snap=createdSales.map(s=>({...s,items:s.items.map(i=>({...i}))}));
     pushUndo('Import '+n+' pesanan marketplace',async()=>{
@@ -2215,6 +2236,7 @@ function showStruk(s){
   ${s.struk?'':`<div class="listRow" style="border-color:var(--gold);background:#FFFBEB;margin-top:.6rem">
     <div class="thumb" style="color:var(--gold)">${IC.alert}</div>
     <div style="flex:1"><small style="color:var(--gray2)"><b>Belum ada bukti struk.</b> Cetak atau simpan gambar dulu supaya transaksi ini tercatat sah.</small></div></div>`}
+  ${s.lunas===false?`<button class="pill sm red" style="width:100%;margin-top:.6rem" onclick="tandaiLunasLangsung('${s.id}')">Tandai Lunas Sekarang (Sisa ${fmt(s.total-s.bayar)})</button>`:''}
   ${(isBengkel()&&(!s.jasa||s.jasa<=0))?`<button class="pill sm out" style="width:100%;margin-top:.6rem" onclick="tambahJasaForm('${s.id}')">+ Tambah Jasa Mekanik</button>`:''}
   <div class="mFoot">
     <button class="pill sm out" onclick="tutupStruk()">Selesai</button>
@@ -2222,6 +2244,20 @@ function showStruk(s){
     ${btTersedia()?`<button class="pill sm ${btTersambung()?'green':'gold'}" onclick="printBluetooth()">${btTersambung()?'Print Bluetooth':'Sambung & Print'}</button>`:''}
     <button class="pill sm blue" onclick="printStruk()">Print</button>
   </div>`);
+}
+async function tandaiLunasLangsung(id){
+  const s=S.sales.find(x=>x.id===id);if(!s)return;
+  const bayarLama=s.bayar,kembaliLama=s.kembali,lunasLama=s.lunas;
+  const bayarBaru=s.total,kembaliBaru=0;
+  try{
+    await dbOp('sales','update',{bayar:bayarBaru,kembali:kembaliBaru,lunas:true},id);
+    s.bayar=bayarBaru;s.kembali=kembaliBaru;s.lunas=true;
+    pushUndo('Batalkan tandai lunas '+s.no,async()=>{
+      await dbOp('sales','update',{bayar:bayarLama,kembali:kembaliLama,lunas:lunasLama},id);
+      s.bayar=bayarLama;s.kembali=kembaliLama;s.lunas=lunasLama;
+    });
+    showStruk(s);toast('Ditandai lunas',true);
+  }catch(e){toast(sbErr(e,'Gagal menandai lunas'));}
 }
 function tambahJasaForm(id){
   const s=S.sales.find(x=>x.id===id);if(!s)return;
