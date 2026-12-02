@@ -69,11 +69,12 @@ svg{display:block}
 .heroLogo{width:min(88vw,360px)}
 .motto{margin:.7rem auto 0;font-size:.8rem;font-weight:600;line-height:1.35;letter-spacing:.01em;color:#fff;background:rgba(17,17,17,.45);
   backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.18);
-  padding:.38rem .95rem;border-radius:16px;display:inline-block;max-width:100%;text-shadow:none;white-space:normal;text-wrap:balance}
+  padding:.38rem .95rem;border-radius:999px;display:inline-block;max-width:100%;text-shadow:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-height:720px){.heroLogo .appLogo{width:70px!important;height:70px!important;border-radius:18px}.heroLogo h2{font-size:1.35rem}.motto{font-size:.74rem;margin-top:.5rem}}
 .motto:empty{display:none}
 .motto.muncul{animation:mottoIn .6s ease both}
 @keyframes mottoIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.motto{transition:opacity .28s ease,transform .28s ease}.motto.keluar{opacity:0;transform:translateY(-4px)}
 .mottoAbout{font-size:.86rem;font-weight:700;color:var(--blue);margin:.2rem 0 0}
 .logoCircle{width:86px;height:86px;border-radius:50%;background:#fff;margin:0 auto 10px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--ink);box-shadow:0 6px 24px rgba(0,0,0,.25)}
 .logoCircle b{font-size:1.5rem;color:#C9A227}
@@ -422,7 +423,7 @@ trash:'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="curre
 barc:'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5v14M8 5v14M11 5v14M13 5v14M16 5v14M20 5v14"/></svg>'
 };
 /* ============ STATE ============ */
-const APP_VER='1.55';
+const APP_VER='1.57';
 const SUPABASE_URL='https://edziuitrsyfrqyjwobyf.supabase.co';
 const SUPABASE_KEY='sb_publishable_hDqyTLFov65Oxf-ipVN-6A_KiprMJxv';
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
@@ -503,14 +504,7 @@ function busyOn(btn,label){btn.dataset.old=btn.textContent;btn.textContent=label
 function busyOff(btn){btn.textContent=btn.dataset.old||btn.textContent;btn.disabled=false;btn.style.opacity=1;}
 
 /* ============ WELCOME / AUTH (Supabase) ============ */
-const MOTTO=['Aplikasi Pemberi Solusi','Manage Kasir, Semua Teratasi','1 Aplikasi untuk Semua Transaksi',
-  'Jualan Lancar, Untung Terpantau','Kasir Cepat, Pembukuan Rapi','Satu Ketuk, Semua Tercatat','Tahu Untung Setiap Hari',
-  'Stok Aman, Pembeli Senang','Dari Kasir sampai Laporan, Beres','Usaha Kecil, Catatan Kelas Besar','Hitung Jelas, Usaha Tumbuh',
-  'Stok Menipis? Sudah Diingatkan','Laporan Rapi Tanpa Lembur','Uang Masuk Tercatat, Uang Keluar Terkendali','Semua Cabang dalam Satu Genggaman',
-  'Bengkel, Kafe, Laundry, Semua Bisa','Belanja Stok Pas, Modal Tidak Mengendap','Jual, Catat, Untung','Pembukuan Beres, Fokus Jualan',
-  'Data Rapi, Keputusan Pasti','Mudah untuk Semua Umur','Kelola Usaha dari Genggaman','Struk Rapi, Pelanggan Percaya','Dari Laci sampai Neraca',
-  'Untung Bersih, Hati Tenang','Kasir Siap, Usaha Melesat','Setiap Rupiah Ada Catatannya','Buka Toko, Buka Kasirku','Transaksi Beres dalam Hitungan Detik',
-  'Teman Setia Pemilik Usaha','Catat Hari Ini, Panen Untung Esok','Kasir Rapi, Rezeki Terjaga'];
+const MOTTO=["Aplikasi Pemberi Solusi", "Manage Kasir, Semua Teratasi", "1 Aplikasi untuk Semua Transaksi", "Jualan Lancar, Untung Terpantau", "Kasir Cepat, Pembukuan Rapi", "Satu Ketuk, Semua Tercatat", "Tahu Untung Setiap Hari", "Stok Aman, Pembeli Senang", "Dari Kasir sampai Laporan, Beres", "Usaha Kecil, Catatan Kelas Besar", "Hitung Jelas, Usaha Tumbuh", "Stok Menipis? Sudah Diingatkan", "Laporan Rapi Tanpa Lembur", "Uang Masuk & Keluar Tercatat", "Semua Cabang, Satu Genggaman", "Bengkel, Kafe, Laundry, Semua Bisa", "Belanja Stok Pas, Modal Aman", "Jual, Catat, Untung", "Pembukuan Beres, Fokus Jualan", "Data Rapi, Keputusan Pasti", "Mudah untuk Semua Umur", "Kelola Usaha dari Genggaman", "Struk Rapi, Pelanggan Percaya", "Dari Laci sampai Neraca", "Untung Bersih, Hati Tenang", "Kasir Siap, Usaha Melesat", "Setiap Rupiah Ada Catatannya", "Buka Toko, Buka Kasirku", "Transaksi Beres dalam Detik", "Teman Setia Pemilik Usaha", "Catat Hari Ini, Panen Esok", "Kasir Rapi, Rezeki Terjaga", "Scan, Bayar, Selesai", "QRIS, Tunai, Transfer, Semua Siap", "Laba Jelas Tiap Minggu", "Modal Tidak Lagi Mengendap", "Stok Pas, Kas Lega", "Tutup Toko Tanpa Pusing", "Rekap Harian Sekali Lihat", "Omzet Naik, Pencatatan Tetap Rapi", "Pelanggan Lama Diingat", "Servis Rapi, Pelanggan Kembali", "Komisi Mekanik Otomatis", "Bagi Hasil Adil dan Jelas", "Hutang Supplier Terkendali", "Jatuh Tempo Tidak Terlewat", "Belanja ke Supplier Lebih Cepat", "Transfer Stok Antar Cabang Mudah", "Neraca Rapi dalam Satu Layar", "Kekayaan Usaha Terpantau", "Budget Kas Selalu Terjaga", "Biaya Bocor? Langsung Ketahuan", "Saran Cerdas Tiap Hari", "Analisis Stok ala Pabrik", "Tahu Barang Laris Lebih Dulu", "Barang Mati Cepat Terdeteksi", "Restock Tepat Waktu", "Pesan Barang Sesuai Kebutuhan", "Prediksi Stok Tanpa Ribet", "Keputusan Pakai Data", "Kasir Online, Data Aman", "Bisa Dipakai Saat Sinyal Lemah", "Laporan PDF Sekali Tekan", "Import Excel, Langsung Jalan", "Cocok untuk Toko Kecil", "Siap untuk Banyak Cabang", "Karyawan Mudah Diatur", "Hak Akses Sesuai Peran", "Struk Bluetooth Siap Cetak", "Struk Digital Lewat WhatsApp", "Kabari Pelanggan Sekali Ketuk", "Pesanan Tertata Rapi", "Cucian Terlacak sampai Diambil", "Menu Kafe Tanpa Hitung Stok", "Penjualan Online Ikut Tercatat", "Marketplace dan Toko Jadi Satu", "Pagi Buka, Malam Tahu Laba", "Kas Laci Tidak Lagi Misteri", "Setoran Harian Jelas", "Ambil Pribadi Tetap Tercatat", "Cicilan Terpisah dari Biaya", "Laba Usaha Tampil Apa Adanya", "Margin Tipis Cepat Ketahuan", "Harga Jual Lebih Terukur", "Rugi Kecil Cepat Diatasi", "Target Harian Selalu Terlihat", "Untung Minggu Ini Berapa? Cek", "Bandingkan Bulan dengan Mudah", "Grafik Sederhana, Paham Cepat", "Angka Jelas untuk Semua Orang", "Tanpa Rumus, Tanpa Pusing", "Dirancang untuk UMKM Indonesia", "Rapi seperti Excel, Lebih Cepat", "Sekali Input, Laporan Jadi", "Toko Ramai, Kasir Tetap Tenang", "Antrean Pendek, Pelanggan Puas", "Kasir Andal Setiap Hari", "Langkah Kecil Menuju Usaha Besar", "Catatan Rapi Awal Usaha Maju", "Usaha Tertata, Pikiran Lega", "Jualan Apa Saja, Bisa", "Dari Sparepart sampai Kopi", "Satu Kasir untuk 16 Jenis Usaha", "Produk Ribuan Tetap Terkendali", "Barcode Siap, Jualan Ngebut", "Cari Produk dalam Sekejap", "Harga Beli Tercatat, Laba Akurat", "Stok Opname Lebih Ringan", "Barang Masuk Tercatat Rapi", "Retur dan Tukar Tetap Rapi", "Piutang Pelanggan Tidak Terlupa", "Tagih Tepat, Kas Sehat", "Kelola Gaji dan Biaya Rutin", "Biaya Rutin Muncul Otomatis", "Bayar Tepat, Tidak Terlambat", "Kesehatan Usaha Terbaca", "Pemilik Tenang di Mana Saja", "Pantau Toko dari Rumah", "Semua Outlet Satu Layar", "Cabang Rugi Cepat Ketahuan", "Kerja Cerdas, Untung Pantas", "Rezeki Lancar, Catatan Benar", "Kasirku, Partner Usaha Anda", "Permata untuk Usahamu"];
 function ambilMotto(lihatSaja){
   let tas=[],akhir='';
   try{tas=JSON.parse(localStorage.getItem('pk_motto_tas')||'[]');akhir=localStorage.getItem('pk_motto_akhir')||'';}catch(e){}
@@ -522,8 +516,19 @@ function ambilMotto(lihatSaja){
   try{localStorage.setItem('pk_motto_tas',JSON.stringify(tas));localStorage.setItem('pk_motto_akhir',m);}catch(e){}
   return m;
 }
+function putarMotto(){
+  clearInterval(window._mottoT);
+  window._mottoT=setInterval(()=>{
+    const lv=$('loginView'),el=$('heroMotto');
+    if(!el||!lv||lv.classList.contains('hidden')){clearInterval(window._mottoT);window._mottoT=null;return;}
+    if(document.hidden)return;
+    el.classList.add('keluar');
+    setTimeout(()=>{el.textContent=ambilMotto();el.classList.remove('keluar');el.classList.remove('muncul');void el.offsetWidth;el.classList.add('muncul');},280);
+  },5000);
+}
 function pasangMotto(ganti){
   const el=$('heroMotto');if(!el)return;
+  if(!window._mottoT)putarMotto();
   if(!ganti&&el.textContent.trim())return;
   el.textContent=ambilMotto();
   el.classList.remove('muncul');void el.offsetWidth;el.classList.add('muncul');
