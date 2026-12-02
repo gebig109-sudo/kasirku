@@ -261,7 +261,7 @@ trash:'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="curre
 barc:'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5v14M8 5v14M11 5v14M13 5v14M16 5v14M20 5v14"/></svg>'
 };
 /* ============ STATE ============ */
-const APP_VER='1.46';
+const APP_VER='1.47';
 const SUPABASE_URL='https://edziuitrsyfrqyjwobyf.supabase.co';
 const SUPABASE_KEY='sb_publishable_hDqyTLFov65Oxf-ipVN-6A_KiprMJxv';
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
@@ -1110,6 +1110,8 @@ function rProd(q=''){
     <button class="toolBtn onBlue" onclick="prodForm()">${IC.check} Produk Baru</button>
     <button class="toolBtn" onclick="exportProdCSV()">${IC.outTray} Export</button>
     <button class="toolBtn" onclick="importCSVStart('master')">${IC.inTray} Import</button>
+    <button class="toolBtn" onclick="importExcelOfflineStart()">${IC.dl} Import Semua (Excel)</button>
+    <button class="toolBtn" onclick="stokCepatSheet('')">${IC.box} Atur Stok</button>
     <button class="toolBtn ${window._selMode?'onRed':''}" onclick="toggleSelMode()">${IC.trash} ${window._selMode?'Batal Pilih':'Hapus Cepat'}</button>
     <button class="toolBtn ${window._bcMode?'onBlue':''}" onclick="toggleBcMode()">${IC.barc} ${window._bcMode?'Batal Pilih':'Cetak Barcode'}</button>
     <button class="toolBtn" onclick="produkDuplikatSheet()">${IC.chartB} Cari Duplikat</button>
@@ -2047,6 +2049,409 @@ async function runImportSales(){
   if(skipKosong)pesan+=', '+skipKosong+' baris kosong dilewati';
   if(fail)pesan+=', '+fail+' gagal';
   toast(pesan,n>0);
+}
+
+/* ============ IMPORT EXCEL OFFLINE (format catatan toko: Master Produk + Data Penjualan + Kas + Operasional dalam 1 file) ============ */
+var excelOfflineData=null;
+function cariProdukByNamaExact(nama){
+  const nl=String(nama||'').trim().toLowerCase();
+  if(!nl)return null;
+  return S.products.find(x=>(x.nama||'').trim().toLowerCase()===nl)||null;
+}
+function _namaBukanProduk(nama){
+  // baris "produk" yang sebenarnya catatan kas nyasar (misal diketik di kolom Nama Barang karena kebiasaan), bukan barang sungguhan
+  return /^\s*(isi kas|setoran(\s|\/|kas)|ambil (dari )?kas|tarik kas|kas masuk|kas keluar)\b/i.test(String(nama||''));
+}
+function importExcelOfflineStart(){
+  openModal(`<div class="grab"></div><h2>Import Semua dari Excel</h2>
+  <p style="font-size:.85rem;color:var(--gray2);margin-top:.3rem">Khusus untuk file catatan toko Anda sendiri (ada sheet Master Produk, Data Penjualan, Kas, Operasional dalam 1 file). Aplikasi otomatis baca tiap sheet dan masukkan ke tempat yang benar sekaligus.</p>
+  <input type="file" id="excelOfflineFile" accept=".xlsx,.xls" style="margin-top:.8rem" onchange="bacaExcelOffline(this.files[0])">
+  <p style="font-size:.74rem;color:var(--gray);margin-top:.4rem">Produk yang namanya sudah ada di aplikasi otomatis diperbarui pakai data Excel (harga &amp; stok akhir ikut Excel karena datanya lebih baru). Produk baru otomatis ditambahkan. Untuk file marketplace (Lazada/Shopee/TikTok), pakai tombol Import biasa.</p>
+  <div class="mFoot"><button class="pill sm out" onclick="closeModal()">Batal</button></div>`);
+}
+function _cariSheetByPola(names,pola,hindariPola){
+  return names.find(n=>pola.test(n)&&!(hindariPola&&hindariPola.test(n)));
+}
+function _cariBarisHeader(aoa,wajib,maxScan){
+  maxScan=maxScan||12;
+  for(let i=0;i<Math.min(maxScan,aoa.length);i++){
+    const low=(aoa[i]||[]).map(c=>String(c==null?'':c).trim().toLowerCase());
+    const cocok=wajib.filter(w=>low.some(c=>c===w||c.startsWith(w))).length;
+    if(cocok>=wajib.length)return i;
+  }
+  return -1;
+}
+function _aoaToRows(aoa,headerIdx){
+  const hdr=(aoa[headerIdx]||[]).map(c=>String(c==null?'':c).trim());
+  const out=[];
+  for(let i=headerIdx+1;i<aoa.length;i++){
+    const cells=aoa[i]||[];
+    const o={};hdr.forEach((h,x)=>{if(h)o[h]=cells[x]!==undefined?cells[x]:'';});
+    out.push(o);
+  }
+  return out;
+}
+function _isiTanggalKebawah(rows,kolTgl){
+  // catatan kas manual sering kosongkan tanggal kalau sama dengan baris di atasnya
+  let last=null;
+  rows.forEach(r=>{
+    const v=r[kolTgl];
+    const kosong=v===''||v===null||v===undefined;
+    if(!kosong)last=v;else if(last!==null)r[kolTgl]=last;
+  });
+}
+async function bacaExcelOffline(file){
+  if(!file)return;
+  toast('Membaca file Excel...');
+  try{
+    const buf=await file.arrayBuffer();
+    const wb=XLSX.read(new Uint8Array(buf),{type:'array',cellDates:true});
+    const names=wb.SheetNames;
+    const nMaster=_cariSheetByPola(names,/master.*produk/i)||_cariSheetByPola(names,/produk/i,/kalkulator/i);
+    const nPenjualan=_cariSheetByPola(names,/data penjualan/i)||_cariSheetByPola(names,/penjualan/i,/kalkulator|rekap/i);
+    const nKas=names.find(n=>n.trim().toLowerCase()==='kas')||_cariSheetByPola(names,/^kas\b/i,/kalkulator/i);
+    const nOperasional=_cariSheetByPola(names,/operasional/i);
+    if(!nMaster&&!nPenjualan&&!nKas&&!nOperasional){
+      toast('Sheet tidak dikenali. File harus punya sheet Master Produk / Data Penjualan / Kas / Operasional.');
+      return;
+    }
+    const hasil={master:[],penjualan:[],kas:[],operasional:[]};
+    if(nMaster){
+      const aoa=XLSX.utils.sheet_to_json(wb.Sheets[nMaster],{header:1,defval:''});
+      const hi=_cariBarisHeader(aoa,['nama produk','harga beli','harga jual']);
+      if(hi>-1){
+        hasil.master=_aoaToRows(aoa,hi).filter(r=>{
+          const nama=String(r['Nama Produk']||'').trim();
+          return nama&&!_namaBukanProduk(nama);
+        });
+      }
+    }
+    if(nPenjualan){
+      const aoa=XLSX.utils.sheet_to_json(wb.Sheets[nPenjualan],{header:1,defval:''});
+      const hi=_cariBarisHeader(aoa,['no','tanggal','nama barang','qty']);
+      if(hi>-1){
+        hasil.penjualan=_aoaToRows(aoa,hi).filter(r=>{
+          const noV=r['No'];
+          const okNo=(typeof noV==='number'&&noV>0)||/^\d+$/.test(String(noV).trim());
+          const nama=String(r['Nama Barang']||'').trim();
+          if(!okNo||!nama||_namaBukanProduk(nama))return false;
+          if(num(r['Qty'])<=0)return false;
+          if(num(r['Harga Jual Total (Rp)'])<=0)return false;
+          return true;
+        });
+      }
+    }
+    if(nKas){
+      const aoa=XLSX.utils.sheet_to_json(wb.Sheets[nKas],{header:1,defval:''});
+      const hi=_cariBarisHeader(aoa,['tanggal','keterangan','debet','kredit']);
+      if(hi>-1){
+        let rows=_aoaToRows(aoa,hi);
+        _isiTanggalKebawah(rows,'Tanggal');
+        hasil.kas=rows.filter(r=>String(r['Keterangan']||'').trim()&&(num(r['Debet (Rp)'])>0||num(r['Kredit (Rp)'])>0));
+      }
+    }
+    if(nOperasional){
+      const aoa=XLSX.utils.sheet_to_json(wb.Sheets[nOperasional],{header:1,defval:''});
+      const hi=_cariBarisHeader(aoa,['tanggal','kategori','deskripsi','jumlah']);
+      if(hi>-1){
+        let rows=_aoaToRows(aoa,hi);
+        _isiTanggalKebawah(rows,'Tanggal');
+        hasil.operasional=rows.filter(r=>String(r['Deskripsi']||'').trim()&&num(r['Jumlah (Rp)'])>0);
+      }
+    }
+    if(!hasil.master.length&&!hasil.penjualan.length&&!hasil.kas.length&&!hasil.operasional.length){
+      toast('Tidak ada baris data valid yang terbaca dari file ini.');
+      return;
+    }
+    excelOfflineData=hasil;
+    pratinjauImportOffline();
+  }catch(e){
+    toast('Gagal membaca file: '+((e&&e.message)||'format tidak dikenali'));
+  }
+}
+function pratinjauImportOffline(){
+  const h=excelOfflineData;
+  openModal(`<div class="grab"></div><h2>Pratinjau Import Excel</h2>
+  <p style="font-size:.8rem;color:var(--gray2);margin-top:.2rem">Ditemukan otomatis dari file ini:</p>
+  <div style="margin-top:.6rem;display:flex;flex-direction:column;gap:.5rem">
+    <div class="listRow"><div class="thumb">${IC.box}</div><div style="flex:1"><b>${h.master.length}</b> baris Master Produk</div></div>
+    <div class="listRow"><div class="thumb">${IC.rcpt}</div><div style="flex:1"><b>${h.penjualan.length}</b> baris Penjualan</div></div>
+    <div class="listRow"><div class="thumb">${IC.outTray}</div><div style="flex:1"><b>${h.kas.length}</b> baris Kas</div></div>
+    <div class="listRow"><div class="thumb">${IC.alert}</div><div style="flex:1"><b>${h.operasional.length}</b> baris Operasional</div></div>
+  </div>
+  <p style="font-size:.76rem;color:var(--gray2);margin-top:.7rem">Produk dengan nama sama yang sudah ada akan DIPERBARUI (harga &amp; stok ikut Excel karena lebih baru). Produk baru otomatis dibuat. Urutan proses: Produk, lalu Penjualan, Kas, Operasional, lalu stok akhir dikunci persis kolom "Stok Saat Ini".</p>
+  <div class="mFoot"><button class="pill sm out" onclick="closeModal()">Batal</button>
+  <button class="pill sm blue" id="btnImportOffline" onclick="jalankanImportExcelOffline()">Ya, Import Semua</button></div>`);
+}
+async function _paralelBertahap(items,size,fn){
+  for(const c of chunk(items,size))await Promise.all(c.map(fn));
+}
+async function _importMasterOfflinePassA(rows){
+  let u=0,fail=0;
+  const createdIds=[],updatedSnaps=[],toInsert=[],toUpdate=[];
+  for(const row of rows){
+    const nama=String(row['Nama Produk']||'').trim();if(!nama)continue;
+    const jual=num(row['Harga Jual (Rp)']),beli=num(row['Harga Beli (Rp)']);
+    const stokAwal=Math.max(0,num(row['Stok Awal (Rp)']));
+    const p=cariProdukByNamaExact(nama);
+    if(p){
+      toUpdate.push({p,upd:{nama,jual,beli}});
+    }else{
+      toInsert.push({toko_id:CU.toko_id,nama,sku:'OFF'+Date.now().toString().slice(-7)+Math.floor(Math.random()*900+100),
+        barcode:'',kategori:'',beli,jual,stok:stokAwal,min_stok:0,img:null});
+    }
+  }
+  // update produk yang sudah ada secara paralel bertahap, bukan satu-satu berurutan (ini kunci kecepatan saat impor bulan kedua dst)
+  await _paralelBertahap(toUpdate,40,async({p,upd})=>{
+    updatedSnaps.push({...p});
+    try{
+      const{error}=await sb.from('products').update(upd).eq('id',p.id);
+      if(error)throw error;
+      Object.assign(p,upd);u++;
+    }catch(e){fail++;}
+  });
+  let n=0;
+  for(const c of chunk(toInsert,200)){
+    try{
+      const{data,error}=await sb.from('products').insert(c).select();
+      if(error)throw error;
+      data.forEach(row2=>{S.products.push({...row2,min:row2.min_stok||0});createdIds.push(row2.id);n++;});
+    }catch(e){fail+=c.length;}
+  }
+  const undo=async()=>{
+    if(createdIds.length){
+      await delChunk('products',createdIds);
+      const s=new Set(createdIds);S.products=S.products.filter(p=>!s.has(p.id));
+    }
+    for(const snap of updatedSnaps){
+      const r=prodRow(snap);delete r.id;delete r.toko_id;
+      try{await sb.from('products').update(r).eq('id',snap.id);}catch(e){}
+      const p=S.products.find(x=>x.id===snap.id);if(p)Object.assign(p,snap);
+    }
+  };
+  return{n,u,fail,undo};
+}
+async function _importMasterOfflinePassB(rows){
+  let n=0,fail=0;const snaps=[],updates=[];
+  for(const row of rows){
+    const nama=String(row['Nama Produk']||'').trim();if(!nama)continue;
+    const stokAkhir=Math.max(0,num(row['Stok Saat Ini']));
+    const p=cariProdukByNamaExact(nama);
+    if(!p||p.stok===stokAkhir)continue;
+    snaps.push({id:p.id,stokLama:p.stok});updates.push({p,stokAkhir});
+  }
+  await _paralelBertahap(updates,40,async({p,stokAkhir})=>{
+    try{await sb.from('products').update({stok:stokAkhir}).eq('id',p.id);p.stok=stokAkhir;n++;}catch(e){fail++;}
+  });
+  const undo=async()=>{
+    for(const s of snaps){
+      try{await sb.from('products').update({stok:s.stokLama}).eq('id',s.id);}catch(e){}
+      const p=S.products.find(x=>x.id===s.id);if(p)p.stok=s.stokLama;
+    }
+  };
+  return{n,fail,undo};
+}
+async function _importPenjualanOffline(rows){
+  const orders={};
+  const adaNo=new Set(S.sales.map(s=>s.no));
+  let skip=0;
+  rows.forEach((row,idx)=>{
+    const nama=String(row['Nama Barang']||'').trim();if(!nama)return;
+    const tgl=parseTgl(row['Tanggal']);
+    const noAsli=String(row['No']||'').trim()||String(idx+1);
+    const no='OFF-'+tgl+'-'+noAsli.padStart(5,'0');
+    if(adaNo.has(no)){skip++;return;}
+    adaNo.add(no);
+    const qty=Math.max(1,num(row['Qty'])||1);
+    const hargaTotal=num(row['Harga Jual Total (Rp)']);
+    const beliTotal=num(row['Harga Beli Total (Rp)']);
+    const jasaRow=num(row['Jasa Mekanik (Rp)']);
+    const p=cariProdukByNamaExact(nama);
+    const hSat=qty>0?hargaTotal/qty:hargaTotal;
+    const beliSat=qty>0?beliTotal/qty:beliTotal;
+    const stRaw=String(row['Status']||'').toLowerCase();
+    const lunas=stRaw?!/belum|pending|tempo|dp\b/.test(stRaw):true;
+    if(!orders[no])orders[no]={no,tgl,items:[],total:0,modal:0,profit:0,bayar:0,kembali:0,kasir:CU.nama,sumber:'Offline',jasa:0,lunas,struk:true};
+    orders[no].items.push({pid:p?.id||null,nama,qty,harga:hSat,beli:beliSat});
+    orders[no].total+=hargaTotal;orders[no].modal+=beliTotal;orders[no].jasa+=jasaRow;
+    if(p)p.stok=Math.max(0,p.stok-qty);
+  });
+  let n=0,fail=0;const createdSales=[];
+  const orderList=Object.values(orders);
+  orderList.forEach(o=>{o.total+=o.jasa;o.profit=o.total-o.modal;o.bayar=o.lunas?o.total:0;});
+  for(const batch of chunk(orderList,300)){
+    try{
+      const payload=batch.map(o=>({toko_id:CU.toko_id,no:o.no,tgl:o.tgl,kasir_id:CU.id,kasir_nama:CU.nama,
+        items:o.items,total:o.total,modal:o.modal,profit:o.profit,bayar:o.bayar,kembali:0,sumber:o.sumber,
+        jasa:o.jasa,lunas:o.lunas,struk_dicetak:true}));
+      const{data,error}=await sb.from('sales').insert(payload).select();
+      if(error)throw error;
+      data.forEach((row2,idx2)=>{const o=batch[idx2];o.id=row2.id;S.sales.unshift(o);n++;createdSales.push(o);});
+    }catch(e){fail+=batch.length;}
+  }
+  const produkTersentuh=new Map();
+  createdSales.forEach(o=>o.items.forEach(it=>{if(it.pid){const p=S.products.find(x=>x.id===it.pid);if(p)produkTersentuh.set(p.id,p);}}));
+  await _paralelBertahap([...produkTersentuh.values()],40,p=>sb.from('products').update({stok:p.stok}).eq('id',p.id));
+  const undo=async()=>{
+    if(createdSales.length){
+      await delChunk('sales',createdSales.map(s=>s.id));
+      for(const s of createdSales)for(const it of s.items){
+        const p=S.products.find(x=>x.id===it.pid);
+        if(p)await setStokU(p,p.stok+it.qty);
+      }
+      const ids=new Set(createdSales.map(s=>s.id));
+      S.sales=S.sales.filter(x=>!ids.has(x.id));
+    }
+  };
+  return{n,skip,fail,undo};
+}
+async function _importKasOffline(rows){
+  const existingKey=new Set(S.kas.map(k=>`${k.tgl}|${(k.ket||'').trim().toLowerCase()}|${k.jumlah}|${k.tipe}`));
+  const toInsert=[];let skip=0;const seen=new Set();
+  rows.forEach(row=>{
+    const tgl=parseTgl(row['Tanggal']);
+    const ket=String(row['Keterangan']||'').trim();
+    const deb=num(row['Debet (Rp)']),kre=num(row['Kredit (Rp)']);
+    const kategori=String(row['Kategori']||'').toLowerCase();
+    let tipe,jumlah;
+    if(deb>0){tipe=/setoran|isi kas/.test(kategori)||/setoran|isi kas/i.test(ket)?'Ambil dari Omset':'Masuk';jumlah=deb;}
+    else if(kre>0){tipe='Keluar';jumlah=kre;}
+    else return;
+    const key=`${tgl}|${ket.toLowerCase()}|${jumlah}|${tipe}`;
+    if(existingKey.has(key)||seen.has(key)){skip++;return;}
+    seen.add(key);toInsert.push({toko_id:CU.toko_id,tipe,jumlah,tgl,ket});
+  });
+  let n=0,fail=0;const createdIds=[];
+  for(const c of chunk(toInsert,200)){
+    try{
+      const{data,error}=await sb.from('kas').insert(c).select();
+      if(error)throw error;
+      data.forEach(row2=>{S.kas.unshift(row2);createdIds.push(row2.id);n++;});
+    }catch(e){fail+=c.length;}
+  }
+  const undo=async()=>{
+    if(createdIds.length){await delChunk('kas',createdIds);const s=new Set(createdIds);S.kas=S.kas.filter(k=>!s.has(k.id));}
+  };
+  return{n,skip,fail,undo};
+}
+async function _importOperasionalOffline(rows){
+  const existingKey=new Set(S.kas.filter(k=>k.tipe==='Operasional').map(k=>`${k.tgl}|${(k.ket||'').trim().toLowerCase()}|${k.jumlah}`));
+  const toInsert=[];let skip=0;const seen=new Set();
+  rows.forEach(row=>{
+    const tgl=parseTgl(row['Tanggal']);
+    const kategori=String(row['Kategori']||'').trim();
+    const deskripsi=String(row['Deskripsi']||'').trim();
+    const jumlah=num(row['Jumlah (Rp)']);
+    if(!deskripsi||jumlah<=0)return;
+    const ket=kategori?`${kategori}: ${deskripsi}`:deskripsi;
+    const key=`${tgl}|${ket.toLowerCase()}|${jumlah}`;
+    if(existingKey.has(key)||seen.has(key)){skip++;return;}
+    seen.add(key);toInsert.push({toko_id:CU.toko_id,tipe:'Operasional',jumlah,tgl,ket});
+  });
+  let n=0,fail=0;const createdIds=[];
+  for(const c of chunk(toInsert,200)){
+    try{
+      const{data,error}=await sb.from('kas').insert(c).select();
+      if(error)throw error;
+      data.forEach(row2=>{S.kas.unshift(row2);createdIds.push(row2.id);n++;});
+    }catch(e){fail+=c.length;}
+  }
+  const undo=async()=>{
+    if(createdIds.length){await delChunk('kas',createdIds);const s=new Set(createdIds);S.kas=S.kas.filter(k=>!s.has(k.id));}
+  };
+  return{n,skip,fail,undo};
+}
+async function jalankanImportExcelOffline(){
+  const h=excelOfflineData;if(!h)return;
+  const btn=$('btnImportOffline');if(btn)busyOn(btn,'Mengimpor...');
+  const ringkasan=[];const undos=[];
+  try{
+    if(h.master.length){
+      const r=await _importMasterOfflinePassA(h.master);undos.push(r.undo);
+      ringkasan.push(`${r.n} produk baru, ${r.u} diperbarui`+(r.fail?`, ${r.fail} gagal`:''));
+    }
+    if(h.penjualan.length){
+      const r=await _importPenjualanOffline(h.penjualan);undos.push(r.undo);
+      ringkasan.push(`${r.n} transaksi penjualan`+(r.skip?`, ${r.skip} dilewati (dobel)`:'')+(r.fail?`, ${r.fail} gagal`:''));
+    }
+    if(h.kas.length){
+      const r=await _importKasOffline(h.kas);undos.push(r.undo);
+      ringkasan.push(`${r.n} catatan kas`+(r.skip?`, ${r.skip} dilewati (dobel)`:''));
+    }
+    if(h.operasional.length){
+      const r=await _importOperasionalOffline(h.operasional);undos.push(r.undo);
+      ringkasan.push(`${r.n} biaya operasional`+(r.skip?`, ${r.skip} dilewati (dobel)`:''));
+    }
+    if(h.master.length){
+      const r=await _importMasterOfflinePassB(h.master);undos.push(r.undo);
+      ringkasan.push(`stok akhir disesuaikan untuk ${r.n} produk`);
+    }
+  }catch(e){
+    closeModal();
+    if(undos.length)pushUndo('Import Excel (sebagian, ada error)',async()=>{for(let i=undos.length-1;i>=0;i--)await undos[i]();});
+    toast('Import berhenti di tengah: '+((e&&e.message)||'terjadi kesalahan')+'. Sebagian data mungkin sudah masuk, pakai Undo bila perlu.');
+    return;
+  }
+  if(undos.length)pushUndo('Import Excel Offline',async()=>{for(let i=undos.length-1;i>=0;i--)await undos[i]();});
+  excelOfflineData=null;
+  closeModal();go(PAGE);
+  toast('Import selesai. '+ringkasan.join('. '),true);
+}
+
+/* ============ ATUR STOK CEPAT ============ */
+window._stokCepatLim=60;
+function stokCepatSheet(q){
+  if(q===undefined)q=$('scQ')?$('scQ').value:'';
+  let list=S.products.slice().sort((a,b)=>(a.nama||'').localeCompare(b.nama||''));
+  if(q)list=list.filter(p=>cocokCari(p.nama+' '+p.sku+' '+(p.barcode||''),q));
+  const total=list.length;
+  const lim=window._stokCepatLim||60;
+  const shown=list.slice(0,lim);
+  openModal(`<div class="grab"></div><h2>Atur Stok Cepat</h2>
+  <p style="font-size:.8rem;color:var(--gray2);margin-top:.2rem">Cari produk, ubah stok pakai +/- atau ketik angka pasti, lalu Simpan Semua Perubahan sekali klik.</p>
+  <div class="searchRow" style="margin-top:.5rem">${IC.srch}<input id="scQ" placeholder="Cari nama, SKU, barcode..." value="${esc(q)}" oninput="stokCepatSheet(this.value)"></div>
+  <div style="max-height:46vh;overflow:auto;margin-top:.6rem">
+  ${shown.map(p=>`<div class="listRow" style="align-items:center">
+    <div style="flex:1;min-width:0">
+      <b style="font-size:.85rem;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.nama)}</b>
+      <small style="color:var(--gray2)">Tercatat: ${p.stok}</small>
+    </div>
+    <button class="pill sm out" style="padding:.3rem .7rem" onclick="stokCepatStep('${p.id}',-1)">-</button>
+    <input data-scid="${p.id}" class="money scInput" type="text" inputmode="numeric" value="${p.stok}" style="width:64px;text-align:center;margin:0 .3rem">
+    <button class="pill sm out" style="padding:.3rem .7rem" onclick="stokCepatStep('${p.id}',1)">+</button>
+  </div>`).join('')||'<div class="empty">Produk tidak ditemukan.</div>'}
+  </div>
+  ${total>lim?`<button class="pill out" style="width:100%;margin-top:.6rem" onclick="window._stokCepatLim=(window._stokCepatLim||60)+60;stokCepatSheet('${esc(q).replace(/'/g,"\\'")}')">Tampilkan 60 lagi (sisa ${total-lim})</button>`:''}
+  <div class="mFoot"><button class="pill sm out" onclick="window._stokCepatLim=60;closeModal()">Tutup</button>
+  <button class="pill sm blue" id="btnStokCepat" onclick="simpanStokCepat()">Simpan Semua Perubahan</button></div>`);
+}
+function stokCepatStep(id,delta){
+  const inp=document.querySelector(`.scInput[data-scid="${id}"]`);if(!inp)return;
+  inp.value=Math.max(0,num(inp.value)+delta);
+}
+async function simpanStokCepat(){
+  const inputs=[...document.querySelectorAll('.scInput')];
+  const changed=inputs.filter(inp=>{const p=S.products.find(x=>x.id===inp.dataset.scid);return p&&num(inp.value)!==p.stok;});
+  if(!changed.length){toast('Tidak ada perubahan stok');return;}
+  const btn=$('btnStokCepat');if(btn)busyOn(btn,'Menyimpan...');
+  const snaps=[];let n=0,fail=0;
+  for(const inp of changed){
+    const id=inp.dataset.scid,val=Math.max(0,num(inp.value));
+    const p=S.products.find(x=>x.id===id);if(!p)continue;
+    try{
+      const{error}=await sb.from('products').update({stok:val}).eq('id',id);
+      if(error)throw error;
+      snaps.push({id,stokLama:p.stok});p.stok=val;n++;
+    }catch(e){fail++;}
+  }
+  if(n)pushUndo('Atur stok cepat '+n+' produk',async()=>{
+    for(const s of snaps){
+      await sb.from('products').update({stok:s.stokLama}).eq('id',s.id);
+      const p=S.products.find(x=>x.id===s.id);if(p)p.stok=s.stokLama;
+    }
+  });
+  closeModal();go(PAGE);
+  toast(n+' stok diperbarui'+(fail?', '+fail+' gagal':''),n>0);
 }
 
 /* ============ KASIR (POS) ============ */
