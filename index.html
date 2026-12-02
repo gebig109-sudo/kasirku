@@ -66,8 +66,11 @@ svg{display:block}
 .heroLogo{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);text-align:center;color:#fff}
 .appLogo{width:92px;height:92px;border-radius:22px;display:block;margin:0 auto 10px;box-shadow:0 8px 26px rgba(0,0,0,.3);background:#F4F4F2;object-fit:cover}
 .heroLogo .appLogo{width:88px!important;height:88px!important;position:static!important;inset:auto!important;object-fit:cover;margin:0 auto 10px}
-.motto{white-space:nowrap;margin-top:.55rem;font-size:.82rem;font-weight:700;letter-spacing:.01em;background:rgba(0,0,0,.35);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
-  padding:.3rem .8rem;border-radius:999px;display:inline-block;max-width:84vw;text-shadow:none;min-height:1.6em}
+.heroLogo{width:min(88vw,360px)}
+.motto{margin:.7rem auto 0;font-size:.8rem;font-weight:600;line-height:1.35;letter-spacing:.01em;color:#fff;background:rgba(17,17,17,.45);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.18);
+  padding:.38rem .95rem;border-radius:16px;display:inline-block;max-width:100%;text-shadow:none;white-space:normal;text-wrap:balance}
+@media (max-height:720px){.heroLogo .appLogo{width:70px!important;height:70px!important;border-radius:18px}.heroLogo h2{font-size:1.35rem}.motto{font-size:.74rem;margin-top:.5rem}}
 .motto:empty{display:none}
 .motto.muncul{animation:mottoIn .6s ease both}
 @keyframes mottoIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
@@ -419,7 +422,7 @@ trash:'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="curre
 barc:'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5v14M8 5v14M11 5v14M13 5v14M16 5v14M20 5v14"/></svg>'
 };
 /* ============ STATE ============ */
-const APP_VER='1.54';
+const APP_VER='1.55';
 const SUPABASE_URL='https://edziuitrsyfrqyjwobyf.supabase.co';
 const SUPABASE_KEY='sb_publishable_hDqyTLFov65Oxf-ipVN-6A_KiprMJxv';
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
@@ -519,8 +522,9 @@ function ambilMotto(lihatSaja){
   try{localStorage.setItem('pk_motto_tas',JSON.stringify(tas));localStorage.setItem('pk_motto_akhir',m);}catch(e){}
   return m;
 }
-function pasangMotto(){
+function pasangMotto(ganti){
   const el=$('heroMotto');if(!el)return;
+  if(!ganti&&el.textContent.trim())return;
   el.textContent=ambilMotto();
   el.classList.remove('muncul');void el.offsetWidth;el.classList.add('muncul');
 }
@@ -531,7 +535,7 @@ function showWelcome(){
     <button class="pill" onclick="showLogin()">Login</button>
     <button class="pill out" onclick="showSignup()">Sign Up</button>`;
 }
-function showLogin(){
+function showLogin(){pasangMotto();
   $('sheet').innerHTML=`
     <h1 style="font-size:1.7rem">LOGIN</h1>
     <p class="tag" style="margin:.4rem 0 1rem">Masuk ke akun Anda</p>
@@ -544,7 +548,7 @@ function showLogin(){
       <button class="pill out" style="width:100%;margin-top:.7rem" onclick="showWelcome()">Kembali</button>
     </div>`;
 }
-function showSignup(){
+function showSignup(){pasangMotto();
   window._sMode='new';
   $('sheet').innerHTML=`
     <h1 style="font-size:1.6rem">SIGN UP</h1>
@@ -863,7 +867,7 @@ async function logout(){
   CU=null;CART=[];closeModal();
   document.body.classList.remove('inApp');
   $('mainView').classList.add('hidden');$('botNav').classList.add('hidden');
-  $('cartBarHost').innerHTML='';$('loginView').classList.remove('hidden');showLogin();}
+  $('cartBarHost').innerHTML='';$('loginView').classList.remove('hidden');pasangMotto(true);showLogin();}
 
 /* ============ NAV ============ */
 const MENUS=[
