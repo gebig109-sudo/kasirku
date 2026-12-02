@@ -314,6 +314,14 @@ table.xlGrup tr.tot .stk{background:#F6F7F9}
 .mTag{font-size:.64rem;font-weight:800;border-radius:6px;padding:.08rem .4rem;background:#EEF0F3;color:#5F6470}
 .mTag.qris{background:#F0EBFF;color:#7048E8}.mTag.transfer{background:#E8F1FF;color:var(--blue)}.mTag.tunai{background:#EAF7EF;color:var(--green)}
 .mTag.o,.mTag.marketplace{background:#FFF4E5;color:#B26A00}.mTag.r{background:#FDECEC;color:var(--red)}.mTag.g{background:#FFF8E1;color:#9A6B00}
+.bgInfo{display:block;background:#EAF7EF;color:#1F6B43;border-radius:10px;padding:.45rem .6rem;font-size:.78rem;line-height:1.45}
+.bgInfo.tipis{background:#FFF8E1;color:#8A5A00}.bgInfo.lebih{background:#FDECEC;color:#B42318}
+.bgBar{height:5px;background:var(--soft);border-radius:4px;margin-top:.3rem;overflow:hidden;max-width:160px}
+.bgBar i{display:block;height:100%;background:var(--green)}.bgBar i.tipis{background:#F0A500}.bgBar i.lebih{background:var(--red)}
+.katRow .kBud{flex:.9;min-width:100px}
+.kanalRow{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;margin:.4rem 0 .3rem}
+.kanalRow span{background:#fff;border-radius:10px;padding:.35rem .5rem;font-size:.72rem;color:var(--gray2)}
+.kanalRow b{display:block;font-size:.86rem;color:var(--ink)}
 .strukAksi{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.6rem}
 .strukAksi .pill{flex:1}
 </style>
@@ -398,7 +406,7 @@ trash:'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="curre
 barc:'<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 5v14M8 5v14M11 5v14M13 5v14M16 5v14M20 5v14"/></svg>'
 };
 /* ============ STATE ============ */
-const APP_VER='1.52';
+const APP_VER='1.53';
 const SUPABASE_URL='https://edziuitrsyfrqyjwobyf.supabase.co';
 const SUPABASE_KEY='sb_publishable_hDqyTLFov65Oxf-ipVN-6A_KiprMJxv';
 const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
@@ -5127,7 +5135,7 @@ function rKas(){
   window._jm=window._jm||today().slice(0,7);
   const ym=window._jm;
   const nonOps=S.kas.filter(k=>k.tipe!=='Operasional');
-  const awal=nonOps.filter(k=>(k.tgl||'')<ym+'-01').reduce((t,k)=>t+(k.tipe==='Keluar'?-k.jumlah:k.jumlah),0);
+  const awal=saldoAwalKas(ym);const awalManual=saldoAwalDiisi(ym)!==null;
   const list=nonOps.filter(k=>(k.tgl||'').slice(0,7)===ym).slice().sort((x,y)=>x.tgl<y.tgl?-1:x.tgl>y.tgl?1:0);
   const masuk=list.filter(k=>k.tipe!=='Keluar').reduce((t,k)=>t+k.jumlah,0);
   const keluar=list.filter(k=>k.tipe==='Keluar').reduce((t,k)=>t+k.jumlah,0);
@@ -5143,10 +5151,10 @@ function rKas(){
     <button class="pill sm out" onclick="window._jm=ymShift(window._jm,1);rKas()" ${ym>=today().slice(0,7)?'disabled style="opacity:.4"':''}>›</button>
   </div>
   <div class="xlSum">
-    <div><span>Saldo awal</span><b>${fmt(awal)}</b></div>
+    <div onclick="saldoAwalForm('${ym}')" style="cursor:pointer"><span>Saldo awal ${awalManual?'(diisi)':''}</span><b>${uang(awal)}</b> <small class="lnkUbah">Ubah</small></div>
     <div><span>Masuk</span><b style="color:var(--green)">+${fmt(masuk)}</b></div>
     <div><span>Keluar</span><b style="color:var(--red)">−${fmt(keluar)}</b></div>
-    <div><span>Saldo akhir</span><b>${fmt(awal+masuk-keluar)}</b></div>
+    <div><span>Saldo akhir</span><b>${uang(awal+masuk-keluar)}</b></div>
   </div>
   <div class="card quickRow">
     <div class="segTab mini">
@@ -5154,29 +5162,30 @@ function rKas(){
     </div>
     <div class="qGrid">
       <input id="kqTgl" type="date" value="${ym===today().slice(0,7)?today():ym+'-01'}">
-      <select id="kqKat">${(tp==='Ambil dari Omset'?['Setoran/Isi Kas']:katList(tp)).map(c=>`<option>${esc(c)}</option>`).join('')}</select>
+      <select id="kqKat" onchange="updBudgetKas()">${(tp==='Ambil dari Omset'?['Setoran/Isi Kas']:katList(tp)).map(c=>`<option>${esc(c)}</option>`).join('')}</select>
       <input id="kqKet" placeholder="Keterangan (beli apa / dari siapa)" class="span2">
-      <input id="kqJml" class="money" inputmode="numeric" placeholder="Jumlah Rp">
+      <input id="kqJml" class="money" inputmode="numeric" placeholder="Jumlah Rp" oninput="updBudgetKas()">
       <button class="pill blue" onclick="simpanKasCepat()">+ Catat</button>
+      <div id="kqBudget" class="span2 hintKecil" style="margin:0"></div>
     </div>
   </div>
   <div class="xlWrap"><table class="xl">
     <tr><th>Tgl</th><th>Keterangan</th><th class="n">Masuk</th><th class="n">Keluar</th><th class="n">Saldo</th><th></th></tr>
-    <tr class="sub"><td></td><td>Saldo awal bulan</td><td></td><td></td><td class="n">${fmtN(awal)||'0'}</td><td></td></tr>
+    <tr class="sub" onclick="saldoAwalForm('${ym}')" style="cursor:pointer"><td></td><td>Saldo awal bulan <span class="lnkUbah">Ubah</span></td><td></td><td></td><td class="n">${(awal<0?'−':'')+(fmtN(Math.abs(awal))||'0')}</td><td></td></tr>
     ${rows.length?rows.map(({k,saldo})=>`<tr>
       <td>${k.tgl.slice(8)}</td>
       <td>${esc(kasKet(k))}<br><small>${esc(kasKat(k))}</small></td>
       <td class="n" style="color:var(--green)">${k.tipe!=='Keluar'?fmtN(k.jumlah):''}</td>
       <td class="n" style="color:var(--red)">${k.tipe==='Keluar'?fmtN(k.jumlah):''}</td>
-      <td class="n">${fmtN(saldo)||'0'}</td>
+      <td class="n">${(saldo<0?'−':'')+(fmtN(Math.abs(saldo))||'0')}</td>
       <td><button class="xlDel" onclick="delKas('${k.id}')" aria-label="Hapus">×</button></td></tr>`).join('')
       :`<tr><td colspan="6" style="text-align:center;color:var(--gray);padding:1.2rem">Belum ada catatan kas bulan ini.</td></tr>`}
-    <tr class="tot"><td></td><td>Total</td><td class="n">${fmtN(masuk)||'0'}</td><td class="n">${fmtN(keluar)||'0'}</td><td class="n">${fmtN(awal+masuk-keluar)||'0'}</td><td></td></tr>
+    <tr class="tot"><td></td><td>Total</td><td class="n">${fmtN(masuk)||'0'}</td><td class="n">${fmtN(keluar)||'0'}</td><td class="n">${((awal+masuk-keluar)<0?'−':'')+(fmtN(Math.abs(awal+masuk-keluar))||'0')}</td><td></td></tr>
   </table></div>
-  ${Object.keys(perKat).length?`<div class="secTitle" style="margin-top:1rem">Pengeluaran per kategori</div>
-  <div class="xlWrap"><table class="xl">${Object.entries(perKat).sort((x,y)=>y[1]-x[1]).map(([c,v])=>`<tr><td>${esc(c)}</td><td class="n">${fmtN(v)}</td><td class="n" style="width:56px">${Math.round(v/keluar*100)}%</td></tr>`).join('')}</table></div>`:''}
+  ${tabelBudget('Keluar',ym)}
   <p style="font-size:.76rem;color:var(--gray2);margin-top:.7rem">Buku kas = uang di laci untuk belanja kecil. Isi dari Omset = uang hasil penjualan dipindah ke laci. Gaji, sewa, listrik dicatat di tab Operasional.</p>
-  ${CU.jabatan==='Admin'?`<button class="pill sm out" style="width:100%;margin-top:.4rem" onclick="katSheet('${tp==='Masuk'?'Masuk':'Keluar'}')">Atur kategori kas</button>`:''}`;
+  ${CU.jabatan==='Admin'&&tp==='Masuk'?`<button class="pill sm out" style="width:100%;margin-top:.4rem" onclick="katSheet('Masuk')">Atur kategori uang masuk</button>`:''}`;
+  updBudgetKas();
 }
 async function simpanKasCepat(){
   const tipe=window._kasTipe||'Keluar';
@@ -5189,7 +5198,9 @@ async function simpanKasCepat(){
     const rec={id:r.data.id,tipe,jumlah:j,tgl:r.data.tgl||tgl,ket,kategori,ref:null};
     S.kas.push(rec);
     pushUndo('Catat kas '+fmt(j),async()=>{await dbOp('kas','delete',null,rec.id);S.kas=S.kas.filter(x=>x.id!==rec.id);});
-    window._jm=tgl.slice(0,7);rKas();toast('Tercatat '+fmt(j),true);
+    window._jm=tgl.slice(0,7);rKas();
+    const bg=tipe==='Keluar'?katBudget('Keluar',kategori):0,sisa=bg-terpakaiKat('Keluar',kategori,tgl.slice(0,7));
+    toast('Tercatat '+fmt(j)+(bg?(sisa<0?'. Budget '+kategori+' lebih '+fmt(-sisa):'. Sisa budget '+fmt(sisa)):''),true);
     setTimeout(()=>{const i=$('kqKet');if(i)i.focus();},50);
   }catch(e){toast(sbErr(e,'Gagal menyimpan kas'));}
 }
@@ -5241,16 +5252,19 @@ function rOps(){
     ${!jr.length&&!sekali.length?`<tr><td colspan="5" style="text-align:center;color:var(--gray);padding:1.2rem">Belum ada biaya di ${ymLabel(ym)}.<br>Tambahkan Biaya Rutin sekali saja (gaji, sewa, listrik), lalu muncul otomatis tiap bulan.</td></tr>`:''}
     <tr class="tot"><td></td><td>Total</td><td class="n">${fmtN(rencana)||'0'}</td><td class="n">${fmtN(dibayar)||'0'}</td><td></td></tr>
   </table></div>
+  ${tabelBudget('Operasional',ym)}
   <p style="font-size:.76rem;color:var(--gray2);margin-top:.7rem">Ketuk baris biaya rutin untuk membayar atau membatalkan. Ketuk biaya sekali bayar untuk menghapusnya. Yang mengurangi laba hanya biaya usaha yang sudah dibayar. Cicilan dan ambil pribadi tidak mengurangi laba, tapi tetap tercatat sebagai uang keluar.</p>`;
 }
 function opsForm(){
   openModal(`<div class="grab"></div><h2>Biaya Sekali Bayar</h2>
   <p style="font-size:.8rem;color:var(--gray2);margin-top:.2rem">Untuk biaya yang tidak rutin, misalnya servis AC atau beli rak. Biaya yang berulang tiap bulan lebih baik dibuat sebagai Biaya Rutin.</p>
   <label>Nama Biaya</label><input id="opKet" placeholder="Contoh: Servis kompresor">
-  <label>Kategori</label><select id="opKat">${katList('Operasional').map(c=>`<option>${esc(c.nama)}</option>`).join('')}</select>
-  <div class="g2"><div><label>Jumlah (Rp)</label><input id="opJml" class="money" type="text" inputmode="numeric" placeholder="0"></div>
-  <div><label>Tanggal</label><input id="opTgl" type="date" value="${today()}"></div></div>
+  <label>Kategori</label><select id="opKat" onchange="updBudgetOps()">${katList('Operasional').map(c=>`<option>${esc(c.nama)}</option>`).join('')}</select>
+  <div class="g2"><div><label>Jumlah (Rp)</label><input id="opJml" class="money" type="text" inputmode="numeric" placeholder="0" oninput="updBudgetOps()"></div>
+  <div><label>Tanggal</label><input id="opTgl" type="date" value="${today()}" onchange="updBudgetOps()"></div></div>
+  <div id="opBudget" class="hintKecil"></div>
   <div class="mFoot"><button class="pill sm out" onclick="closeModal()">Batal</button><button class="pill sm blue" onclick="saveOps()">Simpan</button></div>`);
+  updBudgetOps();
 }
 async function saveOps(){
   const j=num($('opJml').value),nm=$('opKet').value.trim(),kat=$('opKat')?$('opKat').value:'';
@@ -5326,6 +5340,7 @@ function bayarRutinForm(ref){
   const sudah=S.kas.filter(k=>k.ref===ref);
   openModal(`<div class="grab"></div><h2>${esc(x.r.nama)}</h2>
   <p style="font-size:.82rem;color:var(--gray2);margin-top:.2rem">${esc(x.r.kategori)} · jadwal ${fmtTglPendek(x.tgl)} · rencana ${fmt(x.rencana)}</p>
+  ${katBudget('Operasional',x.r.kategori)?`<p class="hintKecil">${infoBudget('Operasional',x.r.kategori,x.tgl.slice(0,7),0)}</p>`:''}
   ${sudah.length?`<div class="xlWrap" style="margin-top:.6rem"><table class="xl"><tr><th>Dibayar</th><th class="n">Jumlah</th><th></th></tr>
     ${sudah.map(k=>`<tr><td>${fmtTglPendek(k.tgl)}</td><td class="n">${fmtN(k.jumlah)}</td><td><button class="xlDel" onclick="batalBayar('${k.id}','${ref}')">×</button></td></tr>`).join('')}</table></div>`:''}
   ${sisa>0?`<div class="g2"><div><label>Bayar (Rp)</label><input id="byJml" class="money" inputmode="numeric" value="${fmtN(sisa)}"></div>
@@ -5845,7 +5860,7 @@ function dataLaporan(ym){
   const C=statRange(a,b,'bulan');C.mode='bulan';
   const opsK=C.perKatOps;
   const nonOps=S.kas.filter(k=>k.tipe!=='Operasional');
-  const awal=nonOps.filter(k=>k.tgl<a).reduce((t,k)=>t+(k.tipe==='Keluar'?-k.jumlah:k.jumlah),0);
+  const awal=saldoAwalKas(ym);
   const kb=nonOps.filter(k=>k.tgl>=a&&k.tgl<=b);
   const kasM={},kasK={};kb.forEach(k=>{const c=kasKat(k);if(k.tipe==='Keluar')kasK[c]=(kasK[c]||0)+k.jumlah;else kasM[c]=(kasM[c]||0)+k.jumlah;});
   const masuk=Object.values(kasM).reduce((t,v)=>t+v,0),keluar=Object.values(kasK).reduce((t,v)=>t+v,0);
@@ -5916,6 +5931,8 @@ function htmlLaporan(D){
     ${tr('Sisa hutang supplier (saat ini)',f(D.hut))}
     ${tr('Biaya rutin belum dibayar bulan ini',f(D.belumRutin))}
   </table>
+  ${(()=>{const rows=['Keluar','Operasional'].flatMap(tp=>(tp==='Operasional'?katList('Operasional').map(c=>c.nama):katList('Keluar')).map(n=>({tp,n,bg:katBudget(tp,n),p:terpakaiKat(tp,n,D.ym)}))).filter(r=>r.bg>0);
+    return rows.length?`<h3>Budget vs Realisasi</h3><table><tr class="h"><td>Kategori</td><td class="n">Budget</td><td class="n">Terpakai</td><td class="n">Sisa</td></tr>${rows.map(r=>`<tr><td>${esc(r.n)} <small>(${r.tp==='Keluar'?'kas':'biaya'})</small></td><td class="n">${fmt(r.bg)}</td><td class="n">${fmt(r.p)}</td><td class="n">${uang(r.bg-r.p)}</td></tr>`).join('')}</table>`:'';})()}
   ${CU&&CU.jabatan==='Admin'?htmlNeracaA4(neracaLokal(),'Posisi Keuangan (Neraca) per '+fmtTglPendek(today())):''}
   ${D.sar.length?`<h3>Analisis & Saran</h3><ol class="lSar">${D.sar.map(s=>`<li><b>${esc(s.t)}.</b> ${esc(strip(s.d))}</li>`).join('')}</ol>`:''}
   <p class="lNote" style="margin-top:14px">Dicetak ${new Date().toLocaleString('id-ID')} dari Permata Kasirku v${APP_VER}. Laba memakai harga beli tiap barang. Biaya operasional = yang sudah dibayar di bulan ini.</p>
@@ -5995,6 +6012,80 @@ async function simpanRekening(){
 
 const HARI_ID=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
 
+
+/* ============ v1.53: SALDO AWAL KAS & BUDGET KATEGORI ============ */
+function netKas(k){return k.tipe==='Keluar'?-(Number(k.jumlah)||0):(Number(k.jumlah)||0);}
+function saldoAwalDiisi(ym,ek){const ov=(ek||ekstra()).saldoAwal;const v=ov&&typeof ov==='object'?ov[ym]:undefined;return v!==undefined&&v!==null&&v!==''&&isFinite(Number(v))?Number(v):null;}
+function saldoAwalKas(ym,kasArr,ek){
+  const K=(kasArr||S.kas).filter(k=>k.tipe!=='Operasional');
+  const ov=(ek||ekstra()).saldoAwal;
+  const keys=ov&&typeof ov==='object'?Object.keys(ov).filter(k=>/^\d{4}-\d{2}$/.test(k)&&k<=ym&&saldoAwalDiisi(k,ek)!==null).sort():[];
+  if(keys.length){const b=keys[keys.length-1];return saldoAwalDiisi(b,ek)+K.filter(k=>(k.tgl||'')>=b+'-01'&&(k.tgl||'')<ym+'-01').reduce((t,k)=>t+netKas(k),0);}
+  return K.filter(k=>(k.tgl||'')<ym+'-01').reduce((t,k)=>t+netKas(k),0);
+}
+function saldoLaciSekarang(){const ym=today().slice(0,7);return saldoAwalKas(ym)+S.kas.filter(k=>k.tipe!=='Operasional'&&(k.tgl||'')>=ym+'-01').reduce((t,k)=>t+netKas(k),0);}
+function saldoAwalForm(ym){
+  const isi=saldoAwalDiisi(ym),hitung=(()=>{const e={...ekstra()};const ov={...(e.saldoAwal||{})};delete ov[ym];return saldoAwalKas(ym,null,{...e,saldoAwal:ov});})();
+  openModal(`<div class="grab"></div><h2>Saldo Awal ${ymLabel(ym)}</h2>
+  <p class="hintKecil">Isi uang yang benar-benar ada di laci pada tanggal 1. Bulan berikutnya melanjutkan dari angka ini.</p>
+  <label>Saldo awal (Rp)</label><input id="saJml" class="money" inputmode="numeric" value="${fmtN(isi!==null?isi:hitung)}">
+  <div class="totalRow"><span>Hitungan otomatis dari catatan</span><b>${uang(hitung)}</b></div>
+  <div class="mFoot">${isi!==null?`<button class="pill sm out" onclick="simpanSaldoAwal('${ym}',true)">Pakai otomatis</button>`:''}<button class="pill sm out" onclick="closeModal()">Batal</button><button class="pill sm blue" id="btnSa" onclick="simpanSaldoAwal('${ym}')">Simpan</button></div>`);
+}
+async function simpanSaldoAwal(ym,hapus){
+  const ov={...(ekstra().saldoAwal||{})};
+  if(hapus)delete ov[ym];else{const el=$('saJml');const v=String(el.value).trim().startsWith('-')?-num(el.value):num(el.value);ov[ym]=v;}
+  const b=$('btnSa');if(b)busyOn(b,'Menyimpan...');
+  try{await simpanEkstra({saldoAwal:ov},'Ubah saldo awal '+ymLabel(ym));closeModal();if(PAGE==='kas')rKas();toast(hapus?'Saldo awal kembali otomatis':'Saldo awal disimpan',true);}
+  catch(e){if(b)busyOff(b);toast(sbErr(e,'Gagal menyimpan'));}
+}
+function katBudget(tipe,nama,ek){
+  const k=(ek||ekstra()).kategori;const v=k&&Array.isArray(k[tipe])?k[tipe]:[];
+  const f=v.find(x=>x&&typeof x==='object'&&String(x.nama||'').toLowerCase()===String(nama||'').toLowerCase());
+  return f&&Number(f.budget)>0?Number(f.budget):0;
+}
+function terpakaiKat(tipe,nama,ym){
+  const n=String(nama||'').toLowerCase();
+  if(tipe==='Operasional')return S.kas.filter(k=>k.tipe==='Operasional'&&(k.tgl||'').slice(0,7)===ym&&!(k.ref&&k.ref.startsWith('komisi:'))&&opsKat(k).toLowerCase()===n).reduce((t,k)=>t+k.jumlah,0);
+  return S.kas.filter(k=>k.tipe==='Keluar'&&(k.tgl||'').slice(0,7)===ym&&kasKat(k).toLowerCase()===n).reduce((t,k)=>t+k.jumlah,0);
+}
+function infoBudget(tipe,nama,ym,tambah){
+  const bg=katBudget(tipe,nama),pakai=terpakaiKat(tipe,nama,ym),t=Number(tambah)||0;
+  if(!bg)return`<span style="color:var(--gray)">${esc(nama)} belum punya budget.${CU&&CU.jabatan==='Admin'?` <a href="javascript:void 0" onclick="katSheet('${tipe==='Operasional'?'Operasional':'Keluar'}')">Atur budget</a>`:''}</span>`;
+  const sisa=bg-pakai,setelah=sisa-t;
+  return`<span class="bgInfo ${setelah<0?'lebih':sisa-t<bg*.2?'tipis':''}"><b>Budget ${esc(nama)}:</b> terpakai ${fmt(pakai)} dari ${fmt(bg)}, sisa ${uang(sisa)}.${t>0?` Setelah dicatat: <b>${setelah<0?'lebih '+fmt(-setelah):'sisa '+fmt(setelah)}</b>`:''}</span>`;
+}
+function updBudgetKas(){
+  const el=$('kqBudget');if(!el)return;
+  if((window._kasTipe||'Keluar')!=='Keluar'){el.innerHTML='';return;}
+  const ym=(($('kqTgl')||{}).value||today()).slice(0,7);
+  el.innerHTML=infoBudget('Keluar',($('kqKat')||{}).value,ym,num(($('kqJml')||{}).value));
+}
+function updBudgetOps(){
+  const el=$('opBudget');if(!el)return;
+  el.innerHTML=infoBudget('Operasional',($('opKat')||{}).value,(($('opTgl')||{}).value||today()).slice(0,7),num(($('opJml')||{}).value));
+}
+function tabelBudget(tipe,ym){
+  const L=tipe==='Operasional'?katList('Operasional').map(c=>c.nama):katList('Keluar');
+  const pakai={};
+  (tipe==='Operasional'?S.kas.filter(k=>k.tipe==='Operasional'&&(k.tgl||'').slice(0,7)===ym&&!(k.ref&&k.ref.startsWith('komisi:'))):S.kas.filter(k=>k.tipe==='Keluar'&&(k.tgl||'').slice(0,7)===ym))
+    .forEach(k=>{const c=tipe==='Operasional'?opsKat(k):kasKat(k);pakai[c]=(pakai[c]||0)+k.jumlah;});
+  const nama=[...new Set([...L,...Object.keys(pakai)])];
+  const rows=nama.map(n=>{const p=Object.entries(pakai).filter(([k])=>k.toLowerCase()===n.toLowerCase()).reduce((t,[,v])=>t+v,0);return{n,bg:katBudget(tipe,n),p};}).filter(r=>r.bg>0||r.p>0)
+    .sort((a,b)=>(b.bg>0)-(a.bg>0)||b.p-a.p);
+  if(!rows.length)return'';
+  const tb=rows.reduce((t,r)=>t+r.bg,0),tp=rows.reduce((t,r)=>t+r.p,0);
+  return`<div class="secTitle" style="margin-top:1rem">Budget vs terpakai ${ymLabel(ym)}</div>
+  <div class="xlWrap"><table class="xl">
+    <tr><th>Kategori</th><th class="n">Budget</th><th class="n">Terpakai</th><th class="n">Sisa</th></tr>
+    ${rows.map(r=>{const sisa=r.bg-r.p,pct=r.bg?Math.min(100,r.p/r.bg*100):0;return`<tr><td>${esc(r.n)}${r.bg?`<div class="bgBar"><i class="${r.p>r.bg?'lebih':pct>=80?'tipis':''}" style="width:${pct.toFixed(0)}%"></i></div>`:''}</td>
+      <td class="n">${r.bg?fmtN(r.bg):'<small>–</small>'}</td><td class="n">${fmtN(r.p)||'0'}</td>
+      <td class="n" style="color:${r.bg&&sisa<0?'var(--red)':r.bg?'var(--green)':'inherit'}">${r.bg?(sisa<0?'−':'')+(fmtN(Math.abs(sisa))||'0'):''}</td></tr>`;}).join('')}
+    <tr class="tot"><td>Total</td><td class="n">${fmtN(tb)||'0'}</td><td class="n">${fmtN(tp)||'0'}</td><td class="n" style="color:${tb-tp<0?'var(--red)':'inherit'}">${tb?(tb-tp<0?'−':'')+(fmtN(Math.abs(tb-tp))||'0'):''}</td></tr>
+  </table></div>
+  ${CU&&CU.jabatan==='Admin'?`<button class="pill sm out" style="width:100%;margin-top:.4rem" onclick="katSheet('${tipe==='Operasional'?'Operasional':'Keluar'}')">Atur kategori & budget</button>`:''}`;
+}
+
 /* ============ v1.52: KATEGORI BISA DIATUR, JENIS BIAYA, BAGI HASIL HARIAN ============ */
 const JENIS_OPS={biaya:'Biaya usaha',cicilan:'Bayar cicilan / hutang',prive:'Ambil pribadi (pemilik)',bagihasil:'Bagi hasil mekanik'};
 const JENIS_OPS_KET={biaya:'Mengurangi laba',cicilan:'Tidak mengurangi laba, uang tetap keluar',prive:'Tidak mengurangi laba, uang tetap keluar',bagihasil:'Sudah dihitung di laba kotor'};
@@ -6051,15 +6142,15 @@ function emberOps(rows){const E={biaya:0,cicilan:0,prive:0,bagihasil:0};rows.for
 function katSheet(tipe){
   tipe=['Keluar','Masuk','Operasional'].includes(tipe)?tipe:'Keluar';window._katTipe=tipe;
   const L=katList(tipe);
-  window._katDraft=tipe==='Operasional'?L.map(x=>({...x})):L.map(n=>({nama:n}));
+  window._katDraft=tipe==='Operasional'?L.map(x=>({...x,budget:katBudget('Operasional',x.nama)})):L.map(n=>({nama:n,budget:tipe==='Keluar'?katBudget('Keluar',n):0}));
   if(tipe==='Operasional'){
     const ada=new Set(window._katDraft.map(x=>x.nama.toLowerCase()));
     const dariData=[...new Set(S.kas.filter(k=>k.tipe==='Operasional'&&!(k.ref&&k.ref.startsWith('komisi:'))).map(opsKat))].filter(n=>!ada.has(n.toLowerCase()));
-    dariData.forEach(n=>window._katDraft.push({nama:n,jenis:tebakJenis(n),data:true}));
+    dariData.forEach(n=>window._katDraft.push({nama:n,jenis:tebakJenis(n),budget:0,data:true}));
   }
   openModal(`<div class="grab"></div><h2>Atur Kategori</h2>
   <div class="segTab" style="margin:.4rem 0 .6rem">${[['Keluar','Uang Keluar'],['Masuk','Uang Masuk'],['Operasional','Operasional']].map(([v,l])=>`<button class="${v===tipe?'on':''}" onclick="katSimpanBaris();katSheet('${v}')">${l}</button>`).join('')}</div>
-  <p class="hintKecil">${tipe==='Operasional'?'Pilih jenis tiap kategori. Cicilan dan ambil pribadi tidak mengurangi laba, karena bukan biaya usaha, tapi tetap dihitung sebagai uang keluar.':tipe==='Keluar'?'Kategori belanja kecil dari uang laci. Sesuaikan dengan usaha Anda.':'Kategori uang masuk ke laci selain dari omzet.'}</p>
+  <p class="hintKecil">${tipe!=='Masuk'?'Isi budget per bulan kalau ingin dipantau. Kosongkan kalau tidak perlu. ':''}${tipe==='Operasional'?'Pilih jenis tiap kategori. Cicilan dan ambil pribadi tidak mengurangi laba, karena bukan biaya usaha, tapi tetap dihitung sebagai uang keluar.':tipe==='Keluar'?'Kategori belanja kecil dari uang laci. Sesuaikan dengan usaha Anda.':'Kategori uang masuk ke laci selain dari omzet.'}</p>
   <div id="katRows"></div>
   <button class="pill sm out" style="width:100%;margin-top:.4rem" onclick="katSimpanBaris();window._katDraft.push({nama:'',jenis:'biaya'});katRender()">+ Tambah kategori</button>
   <div class="mFoot"><button class="pill sm out" onclick="katReset()">Kembalikan bawaan</button><button class="pill sm out" onclick="closeModal()">Batal</button><button class="pill sm blue" id="btnKat" onclick="simpanKat()">Simpan</button></div>`);
@@ -6069,17 +6160,19 @@ function katRender(){
   const h=$('katRows');if(!h)return;const ops=window._katTipe==='Operasional';
   h.innerHTML=window._katDraft.map((c,i)=>`<div class="katRow">
     <input id="kN${i}" value="${esc(c.nama)}" placeholder="Nama kategori">
+    ${window._katTipe!=='Masuk'?`<input id="kB${i}" class="money kBud" inputmode="numeric" value="${c.budget>0?fmtN(c.budget):''}" placeholder="Budget/bulan">`:''}
     ${ops?`<select id="kJ${i}">${[['biaya','Biaya usaha'],['cicilan','Cicilan/hutang'],['prive','Ambil pribadi']].map(([k,l])=>`<option value="${k}" ${c.jenis===k?'selected':''}>${l}</option>`).join('')}</select>`:''}
     <button class="xlDel" onclick="katSimpanBaris();window._katDraft.splice(${i},1);katRender()" aria-label="Hapus">×</button>
     ${c.data?'<small class="katData">Dari data lama</small>':''}</div>`).join('');
 }
-function katSimpanBaris(){(window._katDraft||[]).forEach((c,i)=>{const n=$('kN'+i),j=$('kJ'+i);if(n)c.nama=n.value;if(j)c.jenis=j.value;});}
-function katReset(){window._katDraft=window._katTipe==='Operasional'?katBawaan('Operasional'):katBawaan(window._katTipe).map(n=>({nama:n}));katRender();toast('Bawaan dimuat. Tekan Simpan untuk memakai.');}
+function katSimpanBaris(){(window._katDraft||[]).forEach((c,i)=>{const n=$('kN'+i),j=$('kJ'+i),b=$('kB'+i);if(n)c.nama=n.value;if(j)c.jenis=j.value;if(b)c.budget=Math.max(0,num(b.value));});}
+function katReset(){window._katDraft=window._katTipe==='Operasional'?katBawaan('Operasional').map(x=>({...x,budget:0})):katBawaan(window._katTipe).map(n=>({nama:n,budget:0}));katRender();toast('Bawaan dimuat. Tekan Simpan untuk memakai.');}
 async function simpanKat(){
   katSimpanBaris();const tipe=window._katTipe;
   const seen=new Set();const rows=[];
-  for(const c of window._katDraft){const n=String(c.nama||'').trim().slice(0,40);if(!n)continue;const key=n.toLowerCase();if(seen.has(key))continue;seen.add(key);rows.push(tipe==='Operasional'?{nama:n,jenis:JENIS_OPS[c.jenis]?c.jenis:'biaya'}:n);}
-  if(!rows.some(r=>(typeof r==='string'?r:r.nama).toLowerCase()==='lainnya'))rows.push(tipe==='Operasional'?{nama:'Lainnya',jenis:'biaya'}:'Lainnya');
+  for(const c of window._katDraft){const n=String(c.nama||'').trim().slice(0,40);if(!n)continue;const key=n.toLowerCase();if(seen.has(key))continue;seen.add(key);const bg=Math.max(0,Number(c.budget)||0);
+    rows.push(tipe==='Operasional'?{nama:n,jenis:JENIS_OPS[c.jenis]?c.jenis:'biaya',budget:bg}:tipe==='Keluar'?{nama:n,budget:bg}:n);}
+  if(!rows.some(r=>(typeof r==='string'?r:r.nama).toLowerCase()==='lainnya'))rows.push(tipe==='Operasional'?{nama:'Lainnya',jenis:'biaya',budget:0}:tipe==='Keluar'?{nama:'Lainnya',budget:0}:'Lainnya');
   const kat={...(ekstra().kategori||{}),[tipe]:rows};
   const b=$('btnKat');busyOn(b,'Menyimpan...');
   try{await simpanEkstra({kategori:kat},'Ubah kategori '+tipe.toLowerCase());window._pelCache=null;closeModal();toast('Kategori tersimpan',true);
@@ -6253,6 +6346,7 @@ function htmlHariJual(tgl,arr){
   return`<div class="hariHead">
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:.5rem">
       <b>${HARI_ID[d.getDay()]}, ${fmtTglPendek(tgl)}</b><b>${fmt(tot)}</b></div>
+    <div class="kanalRow"><span>Offline <b>${fmt(valid.filter(x=>!isOnline(x)).reduce((t,x)=>t+x.total,0))}</b> <small>${valid.filter(x=>!isOnline(x)).length} trx</small></span><span>Online <b>${fmt(valid.filter(isOnline).reduce((t,x)=>t+x.total,0))}</b> <small>${valid.filter(isOnline).length} trx</small></span></div>
     <small>${valid.length} transaksi · untung ${uang(lb)}</small>
     <div class="mChips">${chip('Tunai',M.Tunai)}${chip('QRIS',M.QRIS,'q')}${chip('Transfer',M.Transfer,'t')}${chip('Campuran',M.Campuran)}${chip('Marketplace',M.Marketplace,'o')}${chip('Belum dibayar',M.Piutang,'r')}</div>
   </div>
@@ -6291,7 +6385,7 @@ function rutinBelumBulanIni(rutin,kasRef){
   return jadwalRutin(today().slice(0,7),rutin,kasRef).reduce((t,x)=>t+Math.max(0,x.rencana-x.dibayar),0);
 }
 function neracaLokal(){
-  const kasLaci=S.kas.filter(k=>k.tipe!=='Operasional').reduce((t,k)=>t+(k.tipe==='Keluar'?-k.jumlah:k.jumlah),0);
+  const kasLaci=saldoLaciSekarang();
   const piutang=S.sales.filter(s=>s.lunas===false&&sahih(s)).reduce((t,s)=>t+Math.max(0,s.total-s.bayar),0);
   const brg=S.products.filter(p=>!isLayanan(p));
   const persediaan=brg.filter(p=>p.stok>0).reduce((t,p)=>t+p.stok*(p.beli||0),0);
